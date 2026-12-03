@@ -1,0 +1,27 @@
+# Large datasets, archives, and binary caches (>100 MB GitHub limit)
+*.zip
+*.tar.gz
+*.tar
+*.tif
+*.tiff
+*.h5
+*.hdf5
+*.pkl
+*.npy
+*.npz
+*.pt
+*.pth
+
+# Extracted temp folders and local caches
+temp_meta/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+SA_ViT_Output/
+extracted_figures_pipeline4/
+
+# Scratch / temporary test documents
+test_*.docx
+*.bak
+images.pdf
+Papers and stuff/*.pdf

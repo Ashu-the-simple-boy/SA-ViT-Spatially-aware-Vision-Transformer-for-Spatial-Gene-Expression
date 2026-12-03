@@ -1,0 +1,78 @@
+@startuml SA_ViT_Complete_Pipeline_UML
+!theme plain
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 10
+skinparam roundcorner 4
+skinparam linetype ortho
+skinparam nodesep 35
+skinparam ranksep 40
+
+title SA-ViT: Spatially-Aware Hybrid Vision-Transformer UML Architecture
+
+package "1. Data Ingestion & Memory-Mapped Preprocessing" as DATA {
+  class HER2ST_Ingestion {
+    +sections: 36 | spots: 13,620 (8 donors)
+    +decryption: pyzipper AESZipFile
+    +extract_pid() / pid_for()
+    +build_patient(): 11,871 -> 250 genes
+    +norm: CP10K -> ln(1+x) -> StandardScaler
+  }
+  class MmapSpatialDataset {
+    +split: 10,786 Train (28) / 2,834 Val (8)
+    +spot_spacing(): k-NN median pitch
+    +patch_bank: 224x224 RGB mmap (*.npy)
+    +gpu_prepare(): Flip/Rot90 + ImageNet Norm
+  }
+}
+
+package "2. SA-ViT Neural Network Core" as CORE {
+  class DenseCrossAttentionBottleneck {
+    -proj_cnn: Linear(512 -> 256)
+    -proj_swin: Linear(768 -> 256)
+    -coord_mlp: Linear(2->256) -> GELU -> Linear(256->256)
+    -attn_cnn_to_swin: MultiheadAttn(H=4, d_k=64)
+    -attn_swin_to_cnn: MultiheadAttn(H=4, d_k=64)
+    -bottleneck: Linear(512->512) + LN + GELU + Drop(0.25)
+    +forward(f_cnn, f_swin, coords): z in R^(B x 512)
+  }
+  class SAViT {
+    -cnn_backbone: ResNet-18 Stem (B x 512 x 7 x 7)
+    -swin: Swin-Tiny (swin_tiny_patch4_window7_224)
+    -fusion: DenseCrossAttentionBottleneck
+    -gene_head: Linear(512->128)->GELU->Drop(0.2)->Linear(128->250)
+    +forward(x, coords): (z, y_pred in R^(B x 250))
+  }
+  class CompositeGeneLoss {
+    -alpha: 0.5
+    +forward(pred, target): MSE + 0.5 * (1 - PCC)
+  }
+}
+
+package "3. Post-Processing, Explainability & External Validation" as EVAL {
+  class SpatialSmootherAndMetrics {
+    +apply_knn_smoothing(k=5): Paracrine diffusion
+    +Mean_PCC: 0.4623 | Top50_PCC: 0.4944 | AUC: 0.7456
+    +ERBB2: PCC=0.6856, AUC=0.8982, Acc=82.25%
+    +GRB7: PCC=0.6860, AUC=0.8399, Acc=77.42%
+  }
+  class GradCAM_and_Coexpression {
+    +target_layer: cnn_backbone[-1]
+    +coexpression_17q12: ERBB2-GRB7 r = 0.853
+  }
+  class VisiumCrossPlatformValidator {
+    +load_visium_features() / load_visium_mtx()
+    +zero_shot_slides: 6 (CID4290..1142243F)
+  }
+}
+
+HER2ST_Ingestion --> MmapSpatialDataset : "250 Target Genes + (x,y)"
+MmapSpatialDataset --> SAViT : "Batch (224x224 RGB, Coords)"
+DenseCrossAttentionBottleneck --* SAViT
+SAViT --> CompositeGeneLoss : "50 Epochs AdamW + AMP"
+SAViT --> SpatialSmootherAndMetrics : "Predictions (250 Genes)"
+SAViT --> GradCAM_and_Coexpression : "Histological Attribution"
+SpatialSmootherAndMetrics --> VisiumCrossPlatformValidator : "Zero-Shot Test"
+
+@enduml
